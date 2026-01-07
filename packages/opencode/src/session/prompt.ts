@@ -327,104 +327,19 @@ export namespace SessionPrompt {
             role: "assistant",
             parentID: lastUser.id,
             sessionID,
-            mode: task.agent,
-            agent: task.agent,
-            path: {
-              cwd: Instance.directory,
-              root: Instance.worktree,
-            },
-            cost: 0,
-            tokens: {
-              input: 0,
-              output: 0,
-              reasoning: 0,
-              cache: { read: 0, write: 0 },
-            },
-            modelID: model.id,
-            providerID: model.providerID,
-            time: {
-              created: Date.now(),
-            },
-          })) as MessageV2.Assistant
-          let part = (await Session.updatePart({
-            id: Identifier.ascending("part"),
-            messageID: assistantMessage.id,
-            sessionID: assistantMessage.sessionID,
-            type: "tool",
-            callID: ulid(),
-            tool: TaskTool.id,
-            state: {
-              status: "running",
-              input: {
-                prompt: task.prompt,
-                description: task.description,
-                subagent_type: task.agent,
-                command: task.command,
-              },
-              time: {
-                start: Date.now(),
-              },
-            },
-          })) as MessageV2.ToolPart
-          const taskArgs = {
-            prompt: task.prompt,
-            description: task.description,
-            subagent_type: task.agent,
-            command: task.command,
-          }
-          await Plugin.trigger(
-            "tool.execute.before",
-            {
-              tool: "task",
-              sessionID,
-              callID: part.id,
-            },
-            { args: taskArgs },
-          )
-          let executionError: Error | undefined
-          const taskAgent = await Agent.get(task.agent)
-          const taskCtx: Tool.Context = {
-            agent: task.agent,
-            messageID: assistantMessage.id,
-            sessionID: sessionID,
-            abort,
-            extra: { model: task.model },
-            async metadata(input) {
-              await Session.updatePart({
-                ...part,
-                type: "tool",
-                state: {
-                  ...part.state,
-                  ...input,
-                },
-              } satisfies MessageV2.ToolPart)
-            },
-            async ask(req) {
-              await PermissionNext.ask({
-                ...req,
-                sessionID: sessionID,
-                ruleset: PermissionNext.merge(taskAgent.permission, session.permission ?? []),
-              })
-            },
-          }
-          const result = await taskTool.execute(taskArgs, taskCtx).catch((error) => {
-            executionError = error
-            log.error("subtask execution failed", { error, agent: task.agent, description: task.description })
-            return undefined
-          })
-          await Plugin.trigger(
-            "tool.execute.after",
-            {
-              tool: "task",
-              sessionID,
-              callID: part.id,
-            },
-            result,
-          )
-          assistantMessage.finish = "tool-calls"
-          assistantMessage.time.completed = Date.now()
-          await Session.updateMessage(assistantMessage)
-          if (result && part.state.status === "running") {
+            callID: part.id,
+          },
+          { args: taskArgs },
+        )
+        let executionError: Error | undefined
+        const taskAgent = await Agent.get(task.agent)
+        const taskCtx: Tool.Context = {
+          agent: task.agent,
+          messageID: assistantMessage.id,
+          sessionID: sessionID,
+          abort,
+          extra: { bypassAgentCheck: true },
+          async metadata(input) {
             await Session.updatePart({
               ...part,
               state: {
